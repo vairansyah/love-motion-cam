@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#160d1d"><title>LOVE MOTION CAM</title>
+<style>
+:root{--pink:#ff72b6;--violet:#bd8cff;--bg:#100b16;--panel:#211629;--muted:#c6aebe}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at top,#38203e,#100b16 65%);color:#fff;font-family:system-ui,-apple-system,Segoe UI,sans-serif;min-height:100vh}
+header{padding:18px 16px 12px;text-align:center}header h1{margin:0;font-size:23px;letter-spacing:4px;color:#ffc1df;text-shadow:0 0 18px #ff5fa8}header p{margin:5px 0 0;color:var(--muted);font-size:12px}
+main{width:min(100%,760px);margin:auto;padding:0 12px 24px}.stage{position:relative;width:100%;aspect-ratio:3/4;max-height:72vh;background:#09070c;border:1px solid #70415f;border-radius:22px;overflow:hidden;box-shadow:0 12px 45px #0008,0 0 28px #ff5fa822}
+video,canvas{position:absolute;width:100%;height:100%;inset:0;object-fit:cover;transform:scaleX(-1)}canvas{pointer-events:none}.placeholder{position:absolute;inset:0;display:grid;place-content:center;text-align:center;color:#e8bcd5;padding:25px}.placeholder b{font-size:20px}.placeholder span{font-size:13px;margin-top:8px;color:#c7a9bc}
+.hud{position:absolute;left:12px;right:12px;top:12px;display:flex;justify-content:space-between;gap:8px;pointer-events:none}.pill{background:#170e1dbb;border:1px solid #ffffff24;border-radius:99px;padding:7px 10px;font-size:11px;backdrop-filter:blur(8px)}
+.controls{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:13px}.controls button,.filebtn{border:1px solid #69415f;background:linear-gradient(135deg,#38233e,#211629);color:#fff;padding:12px 8px;border-radius:13px;font-weight:650;font-size:13px;cursor:pointer}.controls button.primary{background:linear-gradient(135deg,#ff79b9,#a96bda);border:0;color:#210d20}.controls button.active{outline:2px solid #ff9acb}.controls button:disabled{opacity:.4}
+.panel{margin-top:12px;padding:13px;background:#211629cc;border:1px solid #69415f;border-radius:16px}.panel h2{font-size:13px;margin:0 0 10px;color:#ffc1df;letter-spacing:1px}.modes{display:flex;flex-wrap:wrap;gap:7px}.modes button{background:#30203a;border:1px solid #634467;color:#fce9f5;border-radius:99px;padding:8px 12px;font-size:12px}.modes button.active{background:#ff83bd;color:#260e20;border-color:#ff83bd}.row{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:10px;font-size:12px;color:#e8cfe0}.row input[type=range]{width:45%;accent-color:#ff80bd}.row input[type=file]{max-width:58%;font-size:11px}.hint{font-size:11px;line-height:1.6;color:#c7adbf;margin:10px 2px 0}.status{color:#ffd1e8}.small{font-size:10px;color:#bda8b8;text-align:center;margin-top:12px}
+@media(min-width:600px){.stage{aspect-ratio:4/3;max-height:68vh}.controls{grid-template-columns:repeat(6,1fr)}}
+</style>
+</head>
+<body>
+<header><h1>♡ LOVE MOTION CAM ♡</h1><p>Hand tracking • Floating hearts • Rose petals • Dreamy filter</p></header>
+<main>
+<section class="stage" id="stage">
+ <video id="video" playsinline muted></video><canvas id="fx"></canvas>
+ <div class="placeholder" id="placeholder"><div><b>♡ LOVE MOTION ♡</b><br><span>Tekan MULAI KAMERA untuk mengaktifkan efek</span></div></div>
+ <div class="hud"><span class="pill" id="camState">● KAMERA MATI</span><span class="pill" id="gestureState">MENUNGGU GESTUR</span></div>
+</section>
+<div class="controls">
+ <button class="primary" id="startBtn">▶ MULAI KAMERA</button>
+ <button id="switchBtn" disabled>↔ GANTI KAMERA</button>
+ <button id="photoBtn" disabled>▣ FOTO</button>
+ <button id="recordBtn" disabled>● REKAM</button>
+ <button id="skeletonBtn" class="active">✧ TRACKING ON</button>
+ <button id="stopBtn" disabled>■ MATIKAN</button>
+</div>
+<section class="panel"><h2>PILIH EFEK</h2><div class="modes">
+ <button data-mode="auto" class="active">AUTO GESTURE</button><button data-mode="love">LOVE RAIN ♡</button><button data-mode="rose">ROSE PETALS 🌹</button><button data-mode="sparkle">SPARKLE ✨</button><button data-mode="pink">PINK DREAM</button>
+ </div>
+ <div class="row"><label for="intensity">Intensitas efek</label><input id="intensity" type="range" min="1" max="10" value="6"><span id="intensityVal">6</span></div>
+ <div class="row"><label for="music">Musik pilihan (opsional)</label><input id="music" type="file" accept="audio/*"></div>
+ <div class="row"><audio id="audio" controls style="width:100%;height:34px"></audio></div>
+ <p class="hint">AUTO: cubit ibu jari + telunjuk untuk memunculkan hati; telapak terbuka untuk kelopak bunga; pose dua jari untuk sparkle. Titik dan garis mengikuti landmark tangan.</p>
+</section>
+<p class="small">LOVE MOTION CAM · Kamera diproses langsung di perangkat. Tidak ada unggahan video ke server aplikasi ini.</p>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+<script>
+(()=>{
+const video=document.getElementById('video'), canvas=document.getElementById('fx'),ctx=canvas.getContext('2d');
+const $=id=>document.getElementById(id);let stream=null,active=false,mode='auto',showSkeleton=true,facing='user',hands=null,raf=0,particles=[],lastSpawn=0,lastGesture='MENUNGGU GESTUR',recorder=null,chunks=[];
+const connections=[[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[17,0]];
+function resize(){const r=canvas.getBoundingClientRect();canvas.width=Math.round(r.width*devicePixelRatio);canvas.height=Math.round(r.height*devicePixelRatio);ctx.setTransform(devicePixelRatio,0,0,devicePixelRatio,0,0)}
+new ResizeObserver(resize).observe(canvas);resize();
+function spawn(type,x=Math.random()*canvas.clientWidth,y=canvas.clientHeight+20){const w=canvas.clientWidth;particles.push({type,x,y,vx:(Math.random()-.5)*1.5,vy:-(1+Math.random()*2.5),size:12+Math.random()*23,rot:Math.random()*6,vr:(Math.random()-.5)*.08,life:1,hue:320+Math.random()*35});if(particles.length>180)particles.splice(0,particles.length-180)}
+function heart(x,y,s,alpha=1){ctx.save();ctx.translate(x,y);ctx.scale(s/32,s/32);ctx.globalAlpha=alpha;ctx.beginPath();ctx.moveTo(0,10);ctx.bezierCurveTo(-28,-8,-17,-25,0,-12);ctx.bezierCurveTo(17,-25,28,-8,0,10);ctx.fillStyle='#ff70b5';ctx.shadowColor='#ff4eaa';ctx.shadowBlur=14;ctx.fill();ctx.restore()}
+function petal(x,y,s,rot,alpha){ctx.save();ctx.translate(x,y);ctx.rotate(rot);ctx.globalAlpha=alpha;ctx.fillStyle='#ff8fbd';ctx.shadowColor='#ff6ba9';ctx.shadowBlur=10;ctx.beginPath();ctx.ellipse(0,0,s*.42,s,0,0,Math.PI*2);ctx.fill();ctx.restore()}
+function drawParticles(){const w=canvas.clientWidth,h=canvas.clientHeight;ctx.save();ctx.globalCompositeOperation='lighter';for(const p of particles){p.x+=p.vx;p.y+=p.vy;p.rot+=p.vr;p.life-=.0035;if(p.type==='heart')heart(p.x,p.y,p.size,p.life);else if(p.type==='petal')petal(p.x,p.y,p.size,p.rot,p.life);else{ctx.globalAlpha=p.life;ctx.fillStyle='#fff2fc';ctx.shadowColor='#ffb5df';ctx.shadowBlur=12;ctx.beginPath();ctx.arc(p.x,p.y,Math.max(1,p.size*.12),0,Math.PI*2);ctx.fill();ctx.fillRect(p.x-5,p.y-1,10,2);ctx.fillRect(p.x-1,p.y-5,2,10)}}ctx.restore();particles=particles.filter(p=>p.life>0&&p.y>-40&&p.x>-50&&p.x<w+50)}
+function point(l,i){return {x:l[i].x*canvas.clientWidth,y:l[i].y*canvas.clientHeight}}
+function distance(a,b){return Math.hypot(a.x-b.x,a.y-b.y)}
+function drawHands(results){const w=canvas.clientWidth,h=canvas.clientHeight;let detected=results.multiHandLandmarks||[];let gesture='TANGAN TIDAK TERDETEKSI';ctx.clearRect(0,0,w,h);
+ // soft romantic tint
+ if(mode==='pink'||mode==='auto'||mode==='love'||mode==='rose'){ctx.fillStyle='rgba(255,125,190,.075)';ctx.fillRect(0,0,w,h)}
+ if(detected.length){gesture=detectGesture(detected);if(showSkeleton){detected.forEach(l=>{ctx.lineWidth=2.1;ctx.strokeStyle='rgba(255,222,244,.9)';ctx.shadowColor='#ff74c2';ctx.shadowBlur=7;connections.forEach(([a,b])=>{ctx.beginPath();ctx.moveTo(l[a].x*w,l[a].y*h);ctx.lineTo(l[b].x*w,l[b].y*h);ctx.stroke()});l.forEach((p,i)=>{ctx.beginPath();ctx.fillStyle=[4,8,12,16,20].includes(i)?'#ffe66d':'#ff79c2';ctx.arc(p.x*w,p.y*h,3.1,0,Math.PI*2);ctx.fill()})})}}
+ $('gestureState').textContent=gesture;lastGesture=gesture;
+ const now=performance.now(),intensity=+$('intensity').value;
+ if(now-lastSpawn>Math.max(65,230-intensity*17)){
+  if(mode==='love'||(mode==='auto'&&gesture==='LOVE / PINCH')){for(let i=0;i<2;i++)spawn('heart',w*(.2+Math.random()*.6),h*(.35+Math.random()*.35))}
+  if(mode==='rose'||(mode==='auto'&&gesture==='OPEN PALM')){for(let i=0;i<3;i++)spawn('petal',w*(.15+Math.random()*.7),h*(.4+Math.random()*.5))}
+  if(mode==='sparkle'||(mode==='auto'&&gesture==='PEACE / TWO FINGERS')){for(let i=0;i<4;i++)spawn('sparkle',w*(.1+Math.random()*.8),h*(.15+Math.random()*.7))}
+  lastSpawn=now;
+ }
+ // extra burst at fingertips when gesture is active
+ if(detected.length&&gesture!=='TANGAN TERDETEKSI'&&gesture!=='TANGAN TERDETEKSI'){
+  detected.forEach(l=>{const p=point(l,8);if(Math.random()<.12)spawn(gesture==='OPEN PALM'?'petal':'heart',p.x,p.y)})
+ }
+ drawParticles();
+}
+function detectGesture(all){let pinch=false,open=false,peace=false;for(const l of all){const wrist=l[0],thumb=l[4],index=l[8],middle=l[12],ring=l[16],pinky=l[20];if(distance(point(l,4),point(l,8))<.075)pinch=true;
+ const extended=(tip,pip)=>l[tip].y<l[pip].y;
+ if([8,12,16,20].filter((tip,i)=>extended(tip,[6,10,14,18][i])).length>=4)open=true;
+ if(extended(8,6)&&extended(12,10)&&!extended(16,14)&&!extended(20,18))peace=true;
+ }if(pinch)return 'LOVE / PINCH';if(open)return 'OPEN PALM';if(peace)return 'PEACE / TWO FINGERS';return 'HAND TRACKING ACTIVE'}
+async function startCamera(){try{if(!window.isSecureContext){alert('Kamera membutuhkan HTTPS. Buka website melalui HTTPS atau localhost.');return}if(!navigator.mediaDevices?.getUserMedia){alert('Browser tidak mendukung akses kamera. Gunakan Chrome terbaru.');return}
+ stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:facing},width:{ideal:1280},height:{ideal:720}}});video.srcObject=stream;await video.play();$('placeholder').style.display='none';$('camState').textContent='● KAMERA AKTIF';$('startBtn').disabled=true;$('switchBtn').disabled=false;$('photoBtn').disabled=false;$('recordBtn').disabled=false;$('stopBtn').disabled=false;active=true;
+ if(!window.Hands){throw new Error('MediaPipe belum termuat. Periksa koneksi internet lalu muat ulang halaman.')}
+ hands=new Hands({locateFile:file=>`https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`});hands.setOptions({maxNumHands:2,modelComplexity:1,minDetectionConfidence:.62,minTrackingConfidence:.58});hands.onResults(drawHands);
+ const process=async()=>{if(!active)return;if(video.readyState>=2){try{await hands.send({image:video})}catch(e){console.warn(e)}}raf=requestAnimationFrame(process)};process();
+ }catch(e){stopCamera();alert('Tidak bisa memulai kamera: '+e.message+'\nPastikan izin kamera diizinkan dan gunakan HTTPS.')}}
+function stopCamera(){active=false;cancelAnimationFrame(raf);if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;video.srcObject=null;if(recorder&&recorder.state!=='inactive')recorder.stop();$('camState').textContent='● KAMERA MATI';$('startBtn').disabled=false;$('switchBtn').disabled=true;$('photoBtn').disabled=true;$('recordBtn').disabled=true;$('stopBtn').disabled=true;$('placeholder').style.display='grid';ctx.clearRect(0,0,canvas.clientWidth,canvas.clientHeight)}
+async function switchCamera(){facing=facing==='user'?'environment':'user';stopCamera();await startCamera()}
+function composite(){const out=document.createElement('canvas');out.width=video.videoWidth||canvas.width;out.height=video.videoHeight||canvas.height;const c=out.getContext('2d');c.save();if(facing==='user'){c.translate(out.width,0);c.scale(-1,1)}c.drawImage(video,0,0,out.width,out.height);c.drawImage(canvas,0,0,out.width,out.height);c.restore();return out}
+$('photoBtn').onclick=()=>{const c=composite();const a=document.createElement('a');a.download='love-motion-'+Date.now()+'.png';a.href=c.toDataURL('image/png');a.click()};
+let recordCanvas=null,recordRAF=0;function drawRecordingFrame(){if(!recorder||recorder.state==='inactive'||!recordCanvas)return;const c=recordCanvas.getContext('2d'),w=recordCanvas.width,h=recordCanvas.height;c.clearRect(0,0,w,h);c.save();if(facing==='user'){c.translate(w,0);c.scale(-1,1)}c.drawImage(video,0,0,w,h);c.drawImage(canvas,0,0,w,h);c.restore();recordRAF=requestAnimationFrame(drawRecordingFrame)}
+$('recordBtn').onclick=()=>{if(!recorder||recorder.state==='inactive'){recordCanvas=document.createElement('canvas');recordCanvas.width=video.videoWidth||640;recordCanvas.height=video.videoHeight||480;const streamOut=recordCanvas.captureStream(24);let mime='video/webm';if(MediaRecorder.isTypeSupported('video/webm;codecs=vp9'))mime='video/webm;codecs=vp9';recorder=new MediaRecorder(streamOut,{mimeType:mime});chunks=[];recorder.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)};recorder.onstop=()=>{cancelAnimationFrame(recordRAF);const blob=new Blob(chunks,{type:'video/webm'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='love-motion-'+Date.now()+'.webm';a.click();setTimeout(()=>URL.revokeObjectURL(url),30000)};recorder.start();drawRecordingFrame();$('recordBtn').textContent='■ STOP REKAM';}else{recorder.stop();$('recordBtn').textContent='● REKAM'}};
+$('startBtn').onclick=startCamera;$('stopBtn').onclick=stopCamera;$('switchBtn').onclick=switchCamera;$('skeletonBtn').onclick=()=>{showSkeleton=!showSkeleton;$('skeletonBtn').classList.toggle('active',showSkeleton);$('skeletonBtn').textContent=showSkeleton?'✧ TRACKING ON':'✧ TRACKING OFF'};
+document.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>{mode=b.dataset.mode;document.querySelectorAll('[data-mode]').forEach(x=>x.classList.toggle('active',x===b))});$('intensity').oninput=e=>$('intensityVal').textContent=e.target.value;
+$('music').onchange=e=>{const f=e.target.files[0];if(f){$('audio').src=URL.createObjectURL(f);$('audio').play().catch(()=>{})}};
+window.addEventListener('pagehide',stopCamera);
+})();
+</script>
+</body></html>
